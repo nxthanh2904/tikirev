@@ -1,0 +1,244 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                         String          @id @default(uuid())
+  email                      String          @unique
+  createdAt                  DateTime        @default(now())
+  updatedAt                  DateTime        @updatedAt
+  externalId                 String          @unique
+  encryptedCloudbedsApiKey   String?
+  isAccountActive            Boolean         @default(false)
+  property                   Property?
+  isAdmin                    Boolean         @default(false)
+  deletedAt                  DateTime?
+  encryptedCloudbedsPassword String?
+  activeBrowserSession       BrowserSession?
+
+  fullSyncStatusId String?     @unique
+  fullSyncStatus   SyncStatus? @relation("UserFullSync", fields: [fullSyncStatusId], references: [id])
+
+  propertySyncStatusId String?     @unique
+  propertySyncStatus   SyncStatus? @relation("UserPropertySync", fields: [propertySyncStatusId], references: [id])
+}
+
+model Property {
+  id              String         @id @default(uuid())
+  externalId      String         @unique
+  name            String
+  imageUrl        String?
+  currencyCode    String
+  primaryLanguage String
+  ianaTimezone    String
+  phone           String?
+  country         String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  userId          String         @unique
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items           Item[]
+  itemCategories  ItemCategory[]
+  dates           PropertyDate[]
+
+  addonCache       AddonCache?
+  itemSyncStatusId String?     @unique
+  itemSyncStatus   SyncStatus? @relation("PropertyItemSync", fields: [itemSyncStatusId], references: [id])
+
+  occupancySyncStatusId String?     @unique
+  occupancySyncStatus   SyncStatus? @relation("PropertyOccupancySync", fields: [occupancySyncStatusId], references: [id])
+}
+
+model ItemCategory {
+  id         String   @id @default(uuid())
+  name       String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  externalId String   @unique
+  items      Item[]
+
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id])
+}
+
+model Item {
+  id                  String        @id @default(uuid())
+  name                String
+  type                ItemType
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  externalId          String        @unique
+  itemCategoryId      String?
+  itemCategory        ItemCategory? @relation(fields: [itemCategoryId], references: [id])
+  priceInSmallestUnit Int
+  isStocked           Boolean       @default(false)
+
+  itemConfiguration ItemConfiguration?
+
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id])
+
+  itemPrices ItemPrice[]
+
+  itemPriceSyncStatusId String?     @unique
+  itemPriceSyncStatus   SyncStatus? @relation("ItemPriceSync", fields: [itemPriceSyncStatusId], references: [id])
+}
+
+enum ItemType {
+  MEALPLAN
+  SERVICE
+  PRODUCT
+}
+
+model ItemConfiguration {
+  id String @id @default(uuid())
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  itemId String @unique
+  item   Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  capacityPerDay              Int
+  basePriceInSmallestUnit     Int     @default(0)
+  minPricePriceInSmallestUnit Int     @default(0)
+  maxPricePriceInSmallestUnit Int     @default(0)
+  isPaused                    Boolean @default(false)
+
+  pricingRules PricingRule[]
+}
+
+model PropertyDate {
+  id        String   @id @default(uuid())
+  date      DateTime @db.Date // Store as date only (yyyy-mm-dd)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  totalRooms          Int?
+  roomsOccupied       Int?
+  rawGetDashboardData Json?
+  itemPrices          ItemPrice[]
+
+  @@unique([propertyId, date])
+}
+
+model ItemPrice {
+  id             String       @id @default(uuid())
+  propertyDateId String
+  propertyDate   PropertyDate @relation(fields: [propertyDateId], references: [id], onDelete: Cascade)
+
+  itemId              String
+  item                Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  priceInSmallestUnit Int
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  history             Json
+
+  @@unique([itemId, propertyDateId])
+}
+
+model SyncStatus {
+  id                   String         @id @default(uuid())
+  status               SyncStatusEnum
+  lastSuccessfulSyncAt DateTime?
+  currentRunId         String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  userFullSync          User?     @relation("UserFullSync")
+  propertyItemSync      Property? @relation("PropertyItemSync")
+  userPropertySync      User?     @relation("UserPropertySync")
+  propertyOccupancySync Property? @relation("PropertyOccupancySync")
+  itemPriceSync         Item?     @relation("ItemPriceSync")
+}
+
+enum SyncStatusEnum {
+  SYNCING
+  SUCCESS
+  FAILED
+}
+
+model BrowserSession {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  sessionData Bytes
+
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AddonCache {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  addons Json[]
+
+  propertyId String   @unique
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+}
+
+
+model PricingRule {
+  id String @id @default(uuid())
+
+  itemConfigurationId String
+  itemConfiguration ItemConfiguration @relation(fields: [itemConfigurationId], references: [id], onDelete: Cascade)
+
+name String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  isActive Boolean @default(true)
+  conditionType ConditionType
+  actionType ActionType
+  dayOfTheWeekCondition PricingRuleDayOfTheWeekCondition?
+  dateRangeCondition PricingRuleDateRangeCondition?
+
+}
+
+model PricingRuleDayOfTheWeekCondition {
+  id String @id @default(uuid())
+  pricingRuleId String @unique
+  pricingRule PricingRule @relation(fields: [pricingRuleId], references: [id], onDelete: Cascade)
+
+  selectedDays DayOfTheWeekEnum[]
+}
+model PricingRuleDateRangeCondition {
+  id String @id @default(uuid())
+  pricingRuleId String @unique
+  pricingRule PricingRule @relation(fields: [pricingRuleId], references: [id], onDelete: Cascade)
+
+  from DateTime @db.Date
+  to DateTime @db.Date
+
+}
+
+enum DayOfTheWeekEnum {
+  SUNDAY
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+}
+
+enum ConditionType {
+  DAY_OF_THE_WEEK
+  DATE_RANGE
+}
+
+enum ActionType {
+  STOP_SELLING
+}
+
